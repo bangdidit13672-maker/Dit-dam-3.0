@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dam Pro - Aditya Edition</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f0f0f; 
+            --board-dark: #4d6d2c; 
+            --board-light: #dcdcb4;
+            --p1-color: #ff4d4d; 
+            --p2-color: #1e1e1e; 
+            --accent: #4CAF50;
+            --gold: #f1c40f;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; outline: none; }
+        
+        body { 
+            background: var(--bg); color: white; font-family: 'Segoe UI', sans-serif; 
+            display: flex; flex-direction: column; align-items: center; 
+            margin: 0; overflow: hidden; height: 100vh; 
+        }
+
+        /* --- PROFILE BARS --- */
+        .p-bar {
+            position: absolute; top: 15px; display: none; align-items: center;
+            background: rgba(255,255,255,0.1); backdrop-filter: blur(12px);
+            padding: 6px 15px; border-radius: 50px; border: 1px solid rgba(255,255,255,0.2); 
+            z-index: 150; box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            cursor: pointer;
+        }
+        #profile-bar { left: 15px; }
+        #enemy-profile-bar { right: 15px; border-color: rgba(255,77,77,0.3); }
+        
+        .p-bar img { width: 35px; height: 35px; border-radius: 50%; object-fit: cover; border: 2px solid var(--accent); }
+        #enemy-profile-bar img { border-color: var(--p1-color); }
+        .p-name { font-size: 0.8rem; font-weight: 800; color: #fff; text-transform: uppercase; letter-spacing: 1px; margin: 0 10px; }
+
+        /* VS DECORATION */
+        #vs-badge {
+            position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
+            display: none; font-style: italic; font-weight: 900; font-size: 1.2rem;
+            color: var(--gold); text-shadow: 0 0 10px rgba(241,196,15,0.5); z-index: 140;
+        }
+        #vs-badge::before, #vs-badge::after { content: ''; position: absolute; top: 50%; width: 30px; height: 2px; background: linear-gradient(90deg, transparent, var(--gold)); }
+        #vs-badge::before { right: 40px; }
+        #vs-badge::after { left: 40px; transform: rotate(180deg); }
+
+        /* --- OVERLAYS --- */
+        #login-panel, #menu, #difficulty-panel, #room-panel, #connecting-ui { 
+            position: fixed; inset: 0; display: none; flex-direction: column; 
+            justify-content: center; align-items: center; z-index: 1000; 
+        }
+        #login-panel { background: var(--bg); }
+        #menu, #difficulty-panel, #room-panel { background: rgba(0,0,0,0.97); z-index: 100; }
+        #connecting-ui { background: rgba(0,0,0,0.9); z-index: 300; }
+
+        .login-card { background: #1a1a1a; padding: 25px; border-radius: 20px; border: 1px solid #333; text-align: center; width: 320px; }
+        .avatar-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 15px 0; max-height: 150px; overflow-y: auto; }
+        .avatar-item { width: 55px; height: 55px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; transition: 0.3s; }
+        .avatar-item.active { border-color: var(--accent); transform: scale(1.1); }
+        
+        .name-input { width: 100%; padding: 14px; margin-bottom: 15px; background: #222; border: 1px solid #444; border-radius: 10px; color: white; text-align: center; }
+
+        .btn { padding: 15px 20px; margin: 8px; font-size: 0.9rem; font-weight: bold; border: none; border-radius: 12px; cursor: pointer; width: 260px; text-transform: uppercase; }
+        .btn-green { background: var(--accent); color: white; }
+        .btn-purple { background: #8e44ad; color: white; }
+        .btn-blue { background: #3498db; color: white; }
+        .btn-red { background: #e74c3c; color: white; }
+
+        /* --- GAME BOARD --- */
+        #hud { width: 100%; display: flex; justify-content: space-around; align-items: center; padding: 50px 0 20px 0; background: #151515; }
+        #board-container { padding: 8px; background: #2a2a2a; border-radius: 12px; }
+        #board { display: grid; grid-template-columns: repeat(8, 1fr); width: 92vw; max-width: 400px; height: 92vw; max-height: 400px; }
+        .cell { display: flex; justify-content: center; align-items: center; }
+        .dark { background-color: var(--board-dark); } .light { background-color: var(--board-light); }
+        
+        .piece { width: 85%; height: 85%; border-radius: 50%; position: relative; transition: 0.3s; z-index: 2; cursor: pointer; }
+        .p1 { background: var(--p1-color); border: 3px solid #900; box-shadow: 0 4px 0 #600; }
+        .p2 { background: var(--p2-color); border: 3px solid #000; box-shadow: 0 4px 0 #333; }
+        .king::after { content: '👑'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 1.4rem; }
+        .selected { transform: scale(1.1); box-shadow: 0 0 20px yellow; z-index: 10; border-color: gold; }
+        .hint { width: 35%; height: 35%; background: rgba(255,255,255,0.7); border-radius: 50%; animation: pulse 0.8s infinite; }
+        @keyframes pulse { 0%, 100% { transform: scale(0.8); } 50% { transform: scale(1.2); } }
+
+        .spinner { width: 50px; height: 50px; border: 5px solid #333; border-top: 5px solid var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="connecting-ui">
+        <div class="spinner"></div>
+        <p id="conn-status" style="margin-top:20px; letter-spacing: 3px; font-weight: bold; color: var(--gold);">MENYIAPKAN SERVER...</p>
+    </div>
+
+    <div id="vs-badge">VS</div>
+
+    <div id="profile-bar" class="p-bar" onclick="togglePanel('login-panel', true)">
+        <img src="" id="bar-pfp">
+        <span id="user-name-display" class="p-name">ADITYA</span>
+    </div>
+
+    <div id="enemy-profile-bar" class="p-bar">
+        <span id="enemy-name-display" class="p-name">OPPONENT</span>
+        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Opponent" id="enemy-pfp">
+    </div>
+
+    <div id="login-panel">
+        <div class="login-card">
+            <h2 style="color:var(--accent); margin:0;">EDIT PROFIL</h2>
+            <div class="avatar-grid" id="avatar-list"></div>
+            <label style="display:block; padding:10px; background:#222; border-radius:10px; margin-bottom:15px; cursor:pointer; font-size:0.8rem; border:1px dashed #555;">
+                📁 UPLOAD DARI GALERI
+                <input type="file" id="file-upload" accept="image/*" style="display:none">
+            </label>
+            <input type="text" id="custom-name" class="name-input" placeholder="Masukkan Nama...">
+            <button class="btn btn-green" onclick="saveProfile()">SIMPAN</button>
+        </div>
+    </div>
+
+    <div id="menu">
+        <h1 style="color:var(--accent); font-size: 2.8rem; margin:0;">DAM MASTER</h1>
+        <p style="margin-bottom: 40px; opacity: 0.5; letter-spacing: 2px;">V.2.0 ADITYA EDITION</p>
+        <button class="btn btn-green" onclick="startMode('pvp')">👥 MABAR OFFLINE</button>
+        <button class="btn btn-purple" onclick="openRoomPanel()">📡 MAIN ONLINE (ROOM)</button>
+        <button class="btn btn-blue" onclick="togglePanel('difficulty-panel', true)">🤖 LAWAN BOT (AI)</button>
+        <button class="btn btn-red" onclick="logout()">❌ LOGOUT / RESET</button>
+    </div>
+
+    <div id="room-panel">
+        <h2 id="room-title">ONLINE ROOM</h2>
+        <div id="create-view">
+            <p>ID Room Kamu (Bagikan):</p>
+            <div id="room-id-box" style="font-size: 2.2rem; font-weight: 900; letter-spacing: 2px; background: #111; padding: 15px; border-radius: 15px; color: var(--gold); border: 2px dashed #444; margin-bottom: 15px;">WAIT...</div>
+            <button class="btn btn-purple" onclick="switchRoomView('join')">Masukkan ID Teman</button>
+        </div>
+        <div id="join-view" style="display:none">
+            <input type="text" id="join-id-input" class="name-input" placeholder="KODE ID">
+            <button class="btn btn-green" onclick="joinRoom()">MASUK & BY ONE</button>
+            <button class="btn btn-blue" style="background:#333;" onclick="switchRoomView('create')">Kembali</button>
+        </div>
+        <button class="btn btn-red" onclick="togglePanel('room-panel', false)" style="margin-top:20px;">BATAL</button>
+    </div>
+
+    <div id="difficulty-panel">
+        <h2 style="color:var(--gold)">LEVEL BOT</h2>
+        <button class="btn btn-green" onclick="startMode('ai', 'santai')">SANTAI</button>
+        <button class="btn btn-red" onclick="startMode('ai', 'susah')">SUSAH</button>
+        <button class="btn btn-gold" style="background: linear-gradient(gold, orange); color: black;" onclick="startMode('ai', 'dayat')">👑 KING DAYAT 👑</button>
+        <button class="btn btn-blue" style="background:#333;" onclick="togglePanel('difficulty-panel', false)">BATAL</button>
+    </div>
+
+    <div id="hud">
+        <div style="text-align:center;"><span id="s1" class="score-num" style="color:var(--p1-color)">12</span></div>
+        <div id="turn-indicator" style="background:#222; padding:10px 20px; border-radius:20px; border:1px solid #333; font-weight:bold; min-width:150px; text-align:center;">
+            <span id="turn-name">GILIRAN</span>
+        </div>
+        <div style="text-align:center;"><span id="s2" class="score-num" style="color:white">12</span></div>
+    </div>
+
+    <div id="board-container"><div id="board"></div></div>
+
+    <div id="bottom-controls" style="display:flex; gap:15px; margin-top:25px;">
+        <button class="btn" style="width:70px; background:#222; border:1px solid #333;" onclick="undoMove()">↩️</button>
+        <button class="btn" style="width:70px; background:#222; border:1px solid #333;" onclick="location.reload()">🔄</button>
+        <button class="btn" style="width:70px; background:#222; border:1px solid #333;" onclick="togglePanel('menu', true)">🏠</button>
+    </div>
+
+    <script>
+        // --- DATA & PROFIL ---
+        let userImg = "https://api.dicebear.com/7.x/avataaars/svg?seed=Aditya";
+        const seeds = ['Felix', 'Aneka', 'Smokey', 'Luna', 'Tiger', 'Milo', 'Oscar', 'Budi'];
+        
+        seeds.forEach(s => {
+            const url = `https://api.dicebear.com/7.x/avataaars/svg?seed=${s}`;
+            const img = document.createElement('img');
+            img.src = url; img.className = 'avatar-item';
+            img.onclick = () => {
+                document.querySelectorAll('.avatar-item').forEach(i => i.classList.remove('active'));
+                img.classList.add('active'); userImg = url;
+            };
+            document.getElementById('avatar-list').appendChild(img);
+        });
+
+        document.getElementById('file-upload').onchange = (e) => {
+            const file = e.target.files[0];
+            if(file){
+                const reader = new FileReader();
+                reader.onload = (ev) => { userImg = ev.target.result; };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        function saveProfile(){
+            const name = document.getElementById('custom-name').value.trim() || "ADITYA";
+            localStorage.setItem('dam_name', name);
+            localStorage.setItem('dam_img', userImg);
+            applyProfile(name, userImg);
+            togglePanel('login-panel', false);
+            togglePanel('menu', true);
+        }
+
+        function applyProfile(n, i){
+            document.getElementById('user-name-display').innerText = n;
+            document.getElementById('bar-pfp').src = i;
+            document.getElementById('profile-bar').style.display = 'flex';
+        }
+
+        window.onload = () => {
+            const sn = localStorage.getItem('dam_name');
+            const si = localStorage.getItem('dam_img');
+            if(sn && si){ applyProfile(sn, si); togglePanel('menu', true); }
+            else { togglePanel('login-panel', true); }
+            initPeer(); // Siapkan mesin mabar
+        };
+
+        function logout(){ localStorage.clear(); location.reload(); }
+        function togglePanel(id, show) { document.getElementById(id).style.display = show ? 'flex' : 'none'; }
+
+        // --- TAMBAHAN: ONLINE MULTIPLAYER ENGINE (PEERJS) ---
+        let peer, conn, myRole = null; // Role 1 = Merah, Role 2 = Hitam
+
+        function initPeer() {
+            peer = new Peer();
+            peer.on('open', (id) => {
+                document.getElementById('room-id-box').innerText = id.substring(0, 6).toUpperCase();
+                document.getElementById('connecting-ui').style.display = 'none';
+            });
+            peer.on('connection', (c) => {
+                conn = c;
+                myRole = 1; // Host jadi Merah
+                setupOnlineEvents();
+                alert("TEMAN JOIN! Kamu Merah.");
+            });
+        }
+
+        function joinRoom() {
+            const id = document.getElementById('join-id-input').value.toLowerCase();
+            if(!id) return;
+            document.getElementById('conn-status').innerText = "MENYAMBUNGKAN KE TEMAN...";
+            document.getElementById('connecting-ui').style.display = 'flex';
+            
+            conn = peer.connect(id);
+            myRole = 2; // Guest jadi Hitam
+            setupOnlineEvents();
+        }
+
+        function setupOnlineEvents() {
+            conn.on('open', () => {
+                document.getElementById('connecting-ui').style.display = 'none';
+                document.getElementById('vs-badge').style.display = 'block';
+                document.getElementById('enemy-profile-bar').style.display = 'flex';
+                togglePanel('room-panel', false);
+                togglePanel('menu', false);
+                startMode('online');
+                conn.send({ type: 'profile', name: localStorage.getItem('dam_name') || 'PLAYER' });
+            });
+            conn.on('data', (data) => {
+                if(data.type === 'profile') document.getElementById('enemy-name-display').innerText = data.name;
+                if(data.type === 'move') {
+                    board = data.board;
+                    turn = data.nextTurn;
+                    render();
+                }
+            });
+        }
+
+        function openRoomPanel() { togglePanel('room-panel', true); switchRoomView('create'); }
+        function switchRoomView(mode) {
+            const isJoin = mode === 'join';
+            document.getElementById('create-view').style.display = isJoin ? 'none' : 'block';
+            document.getElementById('join-view').style.display = isJoin ? 'block' : 'none';
+        }
+
+        // --- GAME CORE ---
+        const boardElem = document.getElementById('board');
+        let board = [], turn = 1, selected = null, validMoves = [], isComboMode = false;
+        let gameMode = 'pvp', difficulty = 'santai', history = [];
+
+        function initData() {
+            board = [];
+            for (let r = 0; r < 8; r++) {
+                board[r] = [];
+                for (let c = 0; c < 8; c++) {
+                    if ((r + c) % 2 !== 0) {
+                        if (r < 3) board[r][c] = 2; else if (r > 4) board[r][c] = 1; else board[r][c] = 0;
+                    } else board[r][c] = -1;
+                }
+            }
+        }
+
+        function render() {
+            boardElem.innerHTML = '';
+            let p1 = 0, p2 = 0;
+            board.forEach((row, r) => row.forEach((val, c) => {
+                const cell = document.createElement('div');
+                cell.className = `cell ${(r+c)%2===0 ? 'light' : 'dark'}`;
+                if (val > 0) {
+                    Math.floor(val) === 1 ? p1++ : p2++;
+                    const pc = document.createElement('div');
+                    pc.className = `piece p${Math.floor(val)} ${val%1!==0?'king':''}`;
+                    if (selected && selected.r === r && selected.c === c) pc.classList.add('selected');
+                    
+                    pc.onclick = () => { 
+                        // Cek apakah gilirannya dan bidaknya sendiri (khusus online)
+                        if(gameMode === 'online') {
+                            if(turn !== myRole || Math.floor(val) !== myRole) return;
+                        }
+                        handleSelect(r, c); 
+                    };
+                    cell.appendChild(pc);
+                } else if (validMoves.find(m => m.r === r && m.c === c)) {
+                    const h = document.createElement('div'); h.className = 'hint';
+                    h.onclick = () => executeMove(r, c); cell.appendChild(h);
+                }
+                boardElem.appendChild(cell);
+            }));
+            document.getElementById('s1').innerText = p1;
+            document.getElementById('s2').innerText = p2;
+            document.getElementById('turn-name').innerText = turn === 1 ? 'MERAH' : (gameMode === 'ai' ? 'BOT...' : 'HITAM');
+            if (turn === 2 && gameMode === 'ai') setTimeout(runAI, 800);
+        }
+
+        function handleSelect(r, c) {
+            if (Math.floor(board[r][c]) !== turn || isComboMode) return;
+            selected = { r, c }; validMoves = getMoves(r, c); render();
+        }
+
+        function getMoves(r, c, onlyJumps = false) {
+            let moves = [];
+            const piece = board[r][c];
+            const isKing = piece % 1 !== 0;
+            const dirs = [[1,1], [1,-1], [-1,1], [-1,-1]];
+            const allowedDirs = isKing ? dirs : (Math.floor(piece) === 1 ? [[-1,1],[-1,-1]] : [[1,1],[1,-1]]);
+            allowedDirs.forEach(([dr, dc]) => {
+                let nr = r + dr, nc = c + dc, enemy = null;
+                while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                    if (board[nr][nc] === 0) {
+                        if (!enemy && !onlyJumps) moves.push({ r: nr, c: nc, jump: false });
+                        else if (enemy) moves.push({ r: nr, c: nc, jump: true, victim: enemy });
+                    } else if (Math.floor(board[nr][nc]) !== Math.floor(piece)) {
+                        if (enemy) break; enemy = { r: nr, c: nc };
+                    } else break;
+                    if (!isKing && !enemy) break;
+                    nr += dr; nc += dc;
+                }
+            });
+            return moves;
+        }
+
+        function executeMove(r, c) {
+            history.push(JSON.stringify({board: JSON.parse(JSON.stringify(board)), turn}));
+            const move = validMoves.find(m => m.r === r && m.c === c);
+            board[r][c] = board[selected.r][selected.c];
+            board[selected.r][selected.c] = 0;
+            if (move.jump) {
+                board[move.victim.r][move.victim.c] = 0;
+                const next = getMoves(r, c, true);
+                if (next.length > 0) { 
+                    selected = { r, c }; validMoves = next; isComboMode = true; 
+                    if(gameMode === 'online') conn.send({type: 'move', board: board, nextTurn: turn});
+                    render(); return; 
+                }
+            }
+            if ((Math.floor(board[r][c]) === 1 && r === 0) || (Math.floor(board[r][c]) === 2 && r === 7)) board[r][c] = Math.floor(board[r][c]) + 0.1;
+            selected = null; validMoves = []; isComboMode = false; turn = turn === 1 ? 2 : 1;
+            
+            // TAMBAHAN: Kirim data mabar ke lawan
+            if(gameMode === 'online') conn.send({type: 'move', board: board, nextTurn: turn});
+            
+            render();
+        }
+
+        function runAI() {
+            let all = [];
+            board.forEach((row, r) => row.forEach((v, c) => { if(Math.floor(v) === 2) { const mvs = getMoves(r, c); mvs.forEach(m => all.push({from: {r, c}, to: m})); } }));
+            if (all.length === 0) return;
+            let choice;
+            const jumps = all.filter(a => a.to.jump);
+            if (difficulty === 'dayat') { choice = jumps.length > 0 ? jumps[0] : all[0]; }
+            else { choice = all[Math.floor(Math.random() * all.length)]; }
+            selected = choice.from; validMoves = [choice.to];
+            setTimeout(() => executeMove(choice.to.r, choice.to.c), 600);
+        }
+
+        function startMode(m, d) {
+            gameMode = m; difficulty = d || 'santai';
+            if (m === 'ai') { document.getElementById('enemy-profile-bar').style.display = 'flex'; document.getElementById('enemy-name-display').innerText = d === 'dayat' ? "KING DAYAT" : "BOT"; }
+            togglePanel('menu', false); togglePanel('difficulty-panel', false);
+            initData(); history = []; render();
+        }
+
+        function undoMove() { 
+            if(gameMode === 'online') return; // Gak bisa curang di mabar
+            if(history.length > 0) { const p = JSON.parse(history.pop()); board = p.board; turn = p.turn; selected = null; validMoves = []; render(); } 
+        }
+    </script>
+</body>
+</html>
